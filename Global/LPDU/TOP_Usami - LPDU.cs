@@ -55,11 +55,11 @@ public class TopReborn
     const string UpdateInfo =
         $"""
          {Version}
-         monitor auto-facing fixed
+         Add fallback logic for P5 fist tracking.
          """;
 
     private const string Name = "The Omega Protocol (Ultimate) TOP - LPDU";
-    private const string Version = "0.0.0.28";
+    private const string Version = "0.0.0.29";
     private const string DebugVersion = "a";
 
     private const bool Debugging = false;
@@ -2196,7 +2196,28 @@ public class TopReborn
             _p5A.远线搭档记录.Set();
         }
     }
-    
+
+    // Tether 不限 Id：记录玩家之间的连线搭档（00C9 远线，其余为近线），仅供拳头站位兜底使用
+    [ScriptMethod(name: "P5A1_Delta_Glitch Partner Tracking", eventType: EventTypeEnum.Tether, userControl: Debugging)]
+    public void P5A1_一运_连线搭档记录(Event ev, ScriptAccessory sa)
+    {
+        if (_parse != 5.1) return;
+        var sourceIdx = sa.GetPlayerIdIndex((uint)ev.SourceId);
+        var targetIdx = sa.GetPlayerIdIndex((uint)ev.TargetId);
+        if (sourceIdx < 0 || targetIdx < 0) return;
+
+        lock (_pd)
+        {
+            _p5A.连线搭档[sourceIdx] = targetIdx;
+            _p5A.连线搭档[targetIdx] = sourceIdx;
+            if (ev["Id"] == "00C9")
+            {
+                _p5A.远线玩家.Add(sourceIdx);
+                _p5A.远线玩家.Add(targetIdx);
+            }
+        }
+    }
+
     [ScriptMethod(name: "P5A1_Delta_Marker Tracking", eventType: EventTypeEnum.Marker, eventCondition: ["Operate:Add", "Id:regex:^(1[34])$"],
         userControl: Debugging)]
     public void P5A1_一运_记录头标(Event ev, ScriptAccessory sa)
@@ -2315,11 +2336,35 @@ public class TopReborn
         // const uint YELLOW_ROCKET = 15710;
 
         var myPos = sa.Data.MyObject.Position;
-        
-        // 1. 计算玩家四分之一半场
-        if (_p5A.玩家四分之一半场 < 0)
-            _p5A.玩家四分之一半场 = myPos.GetRadian(Center).RadianToRegion(4, isDiagDiv: false);
-        
+        var myIndex = sa.GetMyIndex();
+
+        // 1. 计算玩家四分之一半场；顺带看自己象限是否正好 2 人，有人站歪（一象限 3 拳、一象限 1 拳）就改走连线搭档兜底
+        lock (_pd)
+        {
+            if (_p5A.玩家四分之一半场 < 0)
+            {
+                _p5A.玩家四分之一半场 = myPos.GetRadian(Center).RadianToRegion(4, isDiagDiv: false);
+                var 兜底数据齐全 = sa.Data.PartyList.Count == 8 && _p5A.远线玩家.Count == 4 && _p5A.连线搭档.ContainsKey(myIndex);
+                var 本象限人数   = CountPlayersInQuadrant(_p5A.玩家四分之一半场);
+                _p5A.站位兜底 = 本象限人数 != 2 && 兜底数据齐全;
+                if (本象限人数 != 2)
+                    sa.DebugMsg($"P5A1_一运_记录拳头：本象限 {本象限人数} 人，{(兜底数据齐全 ? "改按连线搭档兜底" : "连线数据不全，维持原判定")}", Debugging);
+            }
+        }
+
+        if (_p5A.站位兜底)
+        {
+            lock (_pd)
+            {
+                _p5A.全部拳头.Add((ev.SourcePosition, ev.DataId() == BLUE_ROCKET));
+                // 8 个拳头刷齐再判；算不出来就不 Set，拳头待命指路超时后走原有提示
+                if (_p5A.全部拳头.Count != 8 || !JudgeByTetherPartner()) return;
+            }
+            _p5A.拳头记录.Set();
+            sa.Method.RemoveDraw($"P5A1_一运_待命地点.*");
+            return;
+        }
+
         // 2. 判断拳头四分之一半场
         int mobRegion = ev.SourcePosition.GetRadian(Center).RadianToRegion(4, isDiagDiv: false);
         if (mobRegion != _p5A.玩家四分之一半场) return;
@@ -2333,7 +2378,6 @@ public class TopReborn
             sa.DebugMsg($"玩家半场刷出第{_p5A.拳头数量}个拳头，" + $"颜色{(ev.DataId() == BLUE_ROCKET ? "蓝" : "黄")}，" + $"颜色累计值={_p5A.拳头颜色}", Debugging);
 
             if (_p5A.拳头数量 != 2) return;
-            var myIndex = sa.GetMyIndex();
             // 两侧都按就位后的实际站位定内外，不再由头标写死：更靠场边的场外，更靠场中的场内
             _p5A.玩家场外 = IsOutsideByPosition(myIndex);
             sa.DebugMsg($"P5A1_一运_记录拳头：markerVal {_pd.Priorities[myIndex]}，判定为场{(_p5A.玩家场外 ? "外" : "内")}", Debugging);
@@ -2357,7 +2401,6 @@ public class TopReborn
             var dir       = quadrant == _p5A.蟑螂位置 || quadrant == (_p5A.蟑螂位置 + 3) % 4
                 ? _p5A.蟑螂位置
                 : _p5A.光头位置;
-            var outward   = new Vector3(100, 0, 101).RotateAndExtend(Center, dir * 90f.DegToRad()) - Center;
 
             // 同象限只应有另 1 人，取最近的那个防止有人路过时被误选
             Vector3? partnerPos  = null;
@@ -2381,11 +2424,76 @@ public class TopReborn
                 return false;
             }
 
-            var myScore      = Vector3.Dot(myPos - Center, outward);
-            var partnerScore = Vector3.Dot(partnerPos.Value - Center, outward);
-            sa.DebugMsg($"P5A1_一运_记录拳头：外向轴（dir={dir}）投影 我 {myScore:F2} / 同象限另一人 {partnerScore:F2}", Debugging);
-            return myScore > partnerScore;
+            return IsFurtherOutward(myPos, partnerPos.Value, dir);
         }
+
+        bool IsFurtherOutward(Vector3 self, Vector3 other, int dir)
+        {
+            var outward    = new Vector3(100, 0, 101).RotateAndExtend(Center, dir * 90f.DegToRad()) - Center;
+            var myScore    = Vector3.Dot(self - Center, outward);
+            var otherScore = Vector3.Dot(other - Center, outward);
+            sa.DebugMsg($"P5A1_一运_记录拳头：外向轴（dir={dir}）投影 我 {myScore:F2} / 同象限另一人 {otherScore:F2}", Debugging);
+            return myScore > otherScore;
+        }
+
+        int CountPlayersInQuadrant(int quadrant)
+        {
+            var count = 0;
+            foreach (var pid in sa.Data.PartyList)
+            {
+                var pos = sa.GetById(pid)?.Position;
+                if (pos is not null && pos.Value.GetRadian(Center).RadianToRegion(4, isDiagDiv: false) == quadrant) count++;
+            }
+            return count;
+        }
+
+        // 兜底：远线 4 人在蟑螂侧、其余 4 人在光头侧；LPDU 里连线搭档站在 Boss 轴对面，
+        // 同象限队友 = 本组中不和我连线的两人里离我最近的那个。象限、内外、拳头颜色全部据此重算并写回。
+        bool JudgeByTetherPartner()
+        {
+            var partnerIdx = _p5A.连线搭档[myIndex];
+            var isFar      = _p5A.远线玩家.Contains(myIndex);
+            var dir        = isFar ? _p5A.蟑螂位置 : _p5A.光头位置;
+
+            var mateIdx  = -1;
+            var matePos  = Vector3.Zero;
+            var mateDist = float.MaxValue;
+            for (int i = 0; i < sa.Data.PartyList.Count; i++)
+            {
+                if (i == myIndex || i == partnerIdx || _p5A.远线玩家.Contains(i) != isFar) continue;
+                var pos = sa.GetById(sa.Data.PartyList[i])?.Position;
+                if (pos is null) continue;
+                var dist = pos.Value.GetLength(myPos);
+                if (dist >= mateDist) continue;
+                mateDist = dist;
+                mateIdx  = i;
+                matePos  = pos.Value;
+            }
+            var partnerPos = sa.GetById(sa.Data.PartyList[partnerIdx])?.Position;
+            if (mateIdx < 0 || partnerPos is null)
+            {
+                sa.DebugMsg($"P5A1_一运_记录拳头：兜底找不到队友或搭档，放弃", Debugging);
+                return false;
+            }
+
+            // 象限 dir 是 dir 方向的逆时针侧：搭档在对面，谁更靠逆时针谁在 dir，另一个在 dir+3
+            var dirRad      = dir * 90f.DegToRad();
+            var myDiff      = myPos.GetRadian(Center).GetDiffRad(dirRad);
+            var partnerDiff = partnerPos.Value.GetRadian(Center).GetDiffRad(dirRad);
+            _p5A.玩家四分之一半场 = myDiff > partnerDiff ? dir : (dir + 3) % 4;
+            _p5A.玩家场外 = IsFurtherOutward(myPos, matePos, dir);
+
+            // 拳头刷在各人脚下：我和队友各取离自己最近的那个
+            _p5A.拳头数量 = 2;
+            _p5A.拳头颜色 = PunchColor(myPos) + PunchColor(matePos);
+
+            sa.DebugMsg($"P5A1_一运_记录拳头：兜底 搭档 {sa.GetPlayerJobByIndex(partnerIdx)} 队友 {sa.GetPlayerJobByIndex(mateIdx)}，" +
+                        $"象限{_p5A.玩家四分之一半场} 场{(_p5A.玩家场外 ? "外" : "内")} 颜色累计值={_p5A.拳头颜色}", Debugging);
+            return true;
+        }
+
+        int PunchColor(Vector3 playerPos)
+            => _p5A.全部拳头.MinBy(p => p.Pos.GetLength(playerPos)).IsBlue ? 1 : -1;
     }
     
     [ScriptMethod(name: "P5A1_Delta_Rocket Punch Waiting Guidance", eventType: EventTypeEnum.AddCombatant, eventCondition: ["DataId:regex:^(157(09|10))$"],
@@ -5258,7 +5366,11 @@ public class TopReborn
         public int 蟑螂左右刀 = 0;
 
         public Dictionary<int, Vector3> 激光手方向字典 = new();
-    
+        public Dictionary<int, int> 连线搭档 = new();                  // 职能位 -> 连线另一端职能位（远近线都记）
+        public HashSet<int> 远线玩家 = new();                          // 00C9 两端，共 4 人
+        public List<(Vector3 Pos, bool IsBlue)> 全部拳头 = new();      // 仅站位兜底用
+        public bool 站位兜底 = false;                                  // 自己所在象限不是 2 人时启用
+
         public bool 开启玩家引导激光手指路 = false;
         public bool 第一根远线拉断 = false;
 
@@ -5291,6 +5403,10 @@ public class TopReborn
             第一根远线拉断 = false;
 
             激光手方向字典 = new Dictionary<int, Vector3>();
+            连线搭档 = new Dictionary<int, int>();
+            远线玩家 = new HashSet<int>();
+            全部拳头 = new List<(Vector3 Pos, bool IsBlue)>();
+            站位兜底 = false;
             小电视面向辅助触发时间 = DateTime.MinValue;
             
             sa.Method.UnregistFrameworkUpdateAction(小电视面向辅助Framework);
