@@ -34,9 +34,9 @@ https://raw.githubusercontent.com/Codaaaaaa/KodakkuScripts/main/Global/OnlineRep
 | G18 | `G18.cs` |
 | 糖豆人 | `Fallguys.cs` |
 
-### 国际服 LPDU `Global/`
+### 国际服 `Global/`
 
-给国际服玩家用的绝本脚本：在原脚本的基础上按LPDU打法进行修改并全部英文化
+给国际服玩家用的绝本脚本：在原脚本的基础上按国际服打法进行修改并全部英文化
 
 | 副本 | 文件 | 原作者 |
 |---|---|---|
