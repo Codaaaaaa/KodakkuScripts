@@ -6,11 +6,17 @@ KodakkuAssist的个人副本脚本库
 
 在可达鸭的脚本仓库设置里添加对应地址：
 
-| 仓库 | 地址 | 内容 |
-|---|---|---|
-| 国服 | `https://raw.githubusercontent.com/Codaaaaaa/KodakkuScripts/main/OnlineRepo.json` | `Scripts/` 下的正式脚本 |
-| 国际服 (LPDU) | `https://raw.githubusercontent.com/Codaaaaaa/KodakkuScripts/main/Global/OnlineRepo.json` | `Global/LPDU/` 下按国际服打法改的绝本脚本（英文）目前已完成LPDU适配 |
-| 测试 | `https://raw.githubusercontent.com/Codaaaaaa/KodakkuScripts/main/Dev/OnlineRepo.json` | `Dev/` 下还在测试的脚本 |
+**国服** — `Scripts/` 下的正式脚本
+
+```
+https://raw.githubusercontent.com/Codaaaaaa/KodakkuScripts/main/OnlineRepo.json
+```
+
+**国际服** — `Global/LPDU/` 下按国际服打法改的绝本脚本（英文），目前已完成 LPDU 适配
+
+```
+https://raw.githubusercontent.com/Codaaaaaa/KodakkuScripts/main/Global/OnlineRepo.json
+```
 
 ## 脚本
 
