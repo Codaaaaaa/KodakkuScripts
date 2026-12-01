@@ -12,7 +12,7 @@ KodakkuAssist的个人副本脚本库
 https://raw.githubusercontent.com/Codaaaaaa/KodakkuScripts/main/OnlineRepo.json
 ```
 
-**国际服** — `Global/LPDU/` 下按国际服打法改的绝本脚本（英文），目前已完成 LPDU 适配
+**国际服** — `Global/` 下按国际服打法改的绝本脚本（英文），目前已完成 LPDU 适配
 
 ```
 https://raw.githubusercontent.com/Codaaaaaa/KodakkuScripts/main/Global/OnlineRepo.json
